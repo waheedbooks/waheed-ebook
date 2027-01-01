@@ -30,7 +30,7 @@ export default function Admin() {
   async function handleUpload(e) {
     e.preventDefault();
     if (!file) {
-      setStatus("Please choose a .docx or .pdf file");
+      setStatus("Please choose a PDF file");
       return;
     }
     setUploading(true);
@@ -76,6 +76,31 @@ export default function Admin() {
     }
   }
 
+  const [replacingId, setReplacingId] = useState(null);
+  const [replaceStatus, setReplaceStatus] = useState("");
+
+  async function handleFileReplace(book, input) {
+    const newFile = input.files[0];
+    input.value = ""; // lets the same file be picked again
+    if (!newFile) return;
+    if (!confirm(`Replace the book file of "${book.title}" with "${newFile.name}"? Buyers will see the new version.`)) return;
+    setReplacingId(book._id);
+    setReplaceStatus("");
+    try {
+      const data = new FormData();
+      data.append("file", newFile);
+      const res = await api.post(`/admin/books/${book._id}/file`, data, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      setReplaceStatus(`Book file replaced. ${res.data.chapterCount} section(s) found.`);
+      loadBooks();
+    } catch (err) {
+      setReplaceStatus(err.response?.data?.message || "Could not replace the book file");
+    } finally {
+      setReplacingId(null);
+    }
+  }
+
   function startEdit(book) {
     setEditingId(book._id);
     setEditForm({
@@ -88,6 +113,7 @@ export default function Admin() {
     });
     setEditCoverFile(null);
     setStatus("");
+    setReplaceStatus("");
   }
 
   function cancelEdit() {
@@ -159,7 +185,7 @@ export default function Admin() {
           <option value="gbp">GBP</option>
           <option value="eur">EUR</option>
         </select>
-        <input type="file" accept=".pdf,.docx" onChange={(e) => setFile(e.target.files[0])} required />
+        <input type="file" accept=".pdf" onChange={(e) => setFile(e.target.files[0])} required />
         <label className="upload-form-label">
           Cover image (optional — shown on the home page)
           <input type="file" accept=".jpg,.jpeg,.png,.webp" onChange={(e) => setCoverImage(e.target.files[0])} />
@@ -283,6 +309,16 @@ export default function Admin() {
                         <option value="gbp">GBP</option>
                         <option value="eur">EUR</option>
                       </select>
+                      <label className="upload-form-label">
+                        {replacingId === b._id ? "Uploading new version…" : "Replace book file (PDF)"}
+                        <input
+                          type="file"
+                          accept=".pdf"
+                          disabled={replacingId !== null}
+                          onChange={(e) => handleFileReplace(b, e.target)}
+                        />
+                      </label>
+                      {replaceStatus && <p className="notice">{replaceStatus}</p>}
                       <div>
                         <button onClick={() => saveEdit(b._id)} disabled={editSaving}>
                           {editSaving ? "Saving…" : "Save changes"}
