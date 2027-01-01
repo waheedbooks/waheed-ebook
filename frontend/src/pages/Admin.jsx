@@ -192,7 +192,16 @@ export default function Admin() {
                 )}
                 {b.currency?.toUpperCase()} {b.price}
               </td>
-              <td data-label="Chapters">{b.chapters?.length ?? 0}</td>
+              <td data-label="Chapters">
+                {(() => {
+                  const all = b.chapters ?? [];
+                  const appendices = all.filter((c) => /^\s*appendix\b/i.test(c.title)).length;
+                  const chapters = all.length - appendices;
+                  return appendices
+                    ? `${chapters} (+${appendices} ${appendices === 1 ? "appendix" : "appendices"})`
+                    : chapters;
+                })()}
+              </td>
               <td data-label="Published">{b.published ? "Yes" : "No"}</td>
               <td data-label="Preview">
                 <label className="muted" style={{ fontSize: "0.85em", cursor: "pointer" }}>
