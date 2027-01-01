@@ -27,13 +27,8 @@ const upload = multer({
       if (file.mimetype === "application/pdf") return cb(null, true);
       return cb(new Error("Preview must be a .pdf file"));
     }
-    const allowed = [
-      "application/pdf",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "application/msword",
-    ];
-    if (allowed.includes(file.mimetype)) cb(null, true);
-    else cb(new Error("Only .pdf and .docx files are allowed"));
+    if (file.mimetype === "application/pdf") cb(null, true);
+    else cb(new Error("Book file must be a .pdf file"));
   },
 });
 
@@ -62,7 +57,7 @@ router.post("/books", uploadBookFields, async (req, res) => {
     const coverFile = req.files?.coverImage?.[0];
     const previewFile = req.files?.previewPdf?.[0];
     if (!bookFile) {
-      return res.status(400).json({ message: "A .pdf or .docx file is required" });
+      return res.status(400).json({ message: "A .pdf file is required" });
     }
     tempPath = bookFile.path;
 
@@ -229,6 +224,49 @@ router.post("/books/:id/cover", uploadCoverOnly, async (req, res) => {
       await deleteFromR2(`covers/${persistedCoverKey}`);
     }
     res.status(500).json({ message: err.message || "Failed to upload cover" });
+  } finally {
+    if (tempPath && fs.existsSync(tempPath)) fs.unlink(tempPath, () => {});
+  }
+});
+
+// Replace the manuscript of an existing book. The book keeps its id, so
+// existing purchases, price, cover and preview stay as they are.
+router.post("/books/:id/file", upload.fields([{ name: "file", maxCount: 1 }]), async (req, res) => {
+  let tempPath;
+  let newPdfKey;
+  try {
+    const bookFile = req.files?.file?.[0];
+    if (!bookFile) {
+      return res.status(400).json({ message: "A .pdf file is required" });
+    }
+    tempPath = bookFile.path;
+
+    const book = await Book.findById(req.params.id);
+    if (!book) return res.status(404).json({ message: "Book not found" });
+
+    const chapters = await extractFromFile(tempPath, bookFile.mimetype);
+
+    const pdfFile = `${crypto.randomUUID()}.pdf`;
+    await uploadToR2(tempPath, `books/${pdfFile}`, "application/pdf");
+    newPdfKey = pdfFile;
+
+    const oldPdfKey = book.pdfFile;
+    book.chapters = chapters.map((c, i) => ({ title: c.title, order: i, content: c.content }));
+    book.pdfFile = pdfFile;
+    await book.save();
+    newPdfKey = undefined; // saved, so the new file must be kept
+
+    if (oldPdfKey) {
+      await deleteFromR2(`books/${oldPdfKey}`);
+    }
+
+    res.json({ message: "Book file replaced", chapterCount: chapters.length });
+  } catch (err) {
+    console.error("Replace book file error:", err);
+    if (newPdfKey) {
+      await deleteFromR2(`books/${newPdfKey}`);
+    }
+    res.status(500).json({ message: err.message || "Failed to replace book file" });
   } finally {
     if (tempPath && fs.existsSync(tempPath)) fs.unlink(tempPath, () => {});
   }
